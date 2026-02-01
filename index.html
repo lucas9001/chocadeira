@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Controle de Chocadeira</title>
+  <meta name="theme-color" content="#16a34a" />
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; background: #f0fdf4; }
+    header { background: #16a34a; color: #fff; padding: 15px; text-align: center; }
+    main { padding: 16px; max-width: 1100px; margin: auto; }
+    h2 { color: #166534; margin-top: 0; }
+    form, .card { background: #fff; padding: 16px; border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,.1); margin-bottom: 16px; }
+    label { display: block; margin-top: 10px; }
+    input, select, button { width: 100%; padding: 8px; margin-top: 4px; }
+    button { background: #16a34a; color: #fff; border: none; border-radius: 6px; cursor: pointer; margin-top: 10px; }
+    button:hover { background: #15803d; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 8px; border-bottom: 1px solid #ddd; text-align: center; }
+    .alerta { color: #b91c1c; font-weight: bold; }
+    .ok { color: #166534; font-weight: bold; }
+    .perda { color: #7c2d12; font-weight: bold; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); gap: 12px; }
+    .box { background:#dcfce7; border-radius:10px; padding:12px; text-align:center; }
+    footer { text-align: center; padding: 10px; color: #555; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>🐣 Controle de Chocadeira</h1>
+  <p>Site web para controle completo de chocadeira</p>
+</header>
+
+<main>
+
+  <div class="card">
+    <h2>📊 Dashboard</h2>
+    <div class="grid">
+      <div class="box">Total de ovos<br><b id="dTotal">0</b></div>
+      <div class="box">Em choca<br><b id="dChoca">0</b></div>
+      <div class="box">Próx. de nascer<br><b id="dProx">0</b></div>
+      <div class="box">Nascidos<br><b id="dNasc">0</b></div>
+    </div>
+  </div>
+
+  <form id="formOvos">
+    <h2>➕ Adicionar Ovo</h2>
+    <label>Espécie</label>
+    <select id="especie">
+      <option value="Papa-capim">Papa-capim</option>
+      <option value="Coleira de gola">Coleira de gola</option>
+    </select>
+
+    <label>Fêmea</label>
+    <input type="text" id="femea" required />
+
+    <label>Data de início da choca</label>
+    <input type="date" id="inicio" required />
+
+    <label>Dias de incubação</label>
+    <input type="number" id="dias" value="14" min="13" max="15" />
+
+    <button type="submit">Salvar</button>
+  </form>
+
+  <div class="card">
+    <h2>⚙️ Filtros e Backup</h2>
+    <label>Filtrar por espécie</label>
+    <select id="filtro">
+      <option value="">Todas</option>
+      <option value="Papa-capim">Papa-capim</option>
+      <option value="Coleira de gola">Coleira de gola</option>
+    </select>
+    <button type="button" onclick="exportarCSV()">📤 Exportar Excel</button>
+    <button type="button" onclick="backup()">💾 Backup</button>
+    <input type="file" id="restore" onchange="restaurar(event)" />
+  </div>
+
+  <div class="card">
+    <h2>📋 Controle</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Espécie</th>
+          <th>Fêmea</th>
+          <th>Previsão</th>
+          <th>Status</th>
+          <th>Ações</th>
+        </tr>
+      </thead>
+      <tbody id="lista"></tbody>
+    </table>
+  </div>
+</main>
+
+<div class="card">
+  <h2>🔔 Notificação WhatsApp</h2>
+  <p>Quando um ovo passar da data prevista, um link de WhatsApp será gerado.</p>
+  <button type="button" onclick="abrirWhats()">📲 Enviar alerta no WhatsApp</button>
+</div>
+
+<footer>Controle completo para criadores</footer>
+
+<script>
+// ================= UTIL =================
+function solicitarPermissaoNotificacao(){
+  if('Notification' in window && Notification.permission !== 'granted'){
+    Notification.requestPermission();
+  }
+}
+
+function notificar(titulo, mensagem){
+  // Notificação do navegador
+  if('Notification' in window && Notification.permission === 'granted'){
+    new Notification(titulo, { body: mensagem });
+  }
+
+  // WhatsApp direto para número fixo
+  const WHATS_NUMERO = '5599999999999'; // <-- TROQUE PELO SEU NÚMERO COM DDI E DDD
+  const texto = `${titulo} - ${mensagem}`;
+  const url = `https://wa.me/${WHATS_NUMERO}?text=${encodeURIComponent(texto)}`;
+
+  ultimaNotificacaoWhats = url;
+}
+
+let ultimaNotificacaoWhats = null;
+
+
+function el(tag, text, cls){
+  const e = document.createElement(tag);
+  if(text !== undefined) e.textContent = text;
+  if(cls) e.className = cls;
+  return e;
+}
+
+// ================= DADOS =================
+let ovos = [];
+try {
+  ovos = JSON.parse(localStorage.getItem('ovos')) || [];
+} catch(e){ ovos = []; }
+
+const lista = document.getElementById('lista');
+const dTotal = document.getElementById('dTotal');
+const dChoca = document.getElementById('dChoca');
+const dProx  = document.getElementById('dProx');
+const dNasc  = document.getElementById('dNasc');
+
+function salvar(){
+  localStorage.setItem('ovos', JSON.stringify(ovos));
+  render();
+}
+
+function render(){
+  solicitarPermissaoNotificacao();
+  lista.innerHTML = '';
+  const filtro = document.getElementById('filtro').value;
+  let total=0, choca=0, prox=0, nasc=0;
+  const hoje = new Date();
+
+  ovos.filter(o => !filtro || o.especie === filtro).forEach((o, i) => {
+    total++;
+    const prev = new Date(o.previsao);
+    const status = o.status || 'Em choca';
+
+    if(status === 'Em choca') choca++;
+    if(status === 'Nascido') nasc++;
+    if(status === 'Em choca' && (prev - hoje)/(1000*60*60*24) <= 1) prox++;
+
+    let classe = '';
+    if(status === 'Nascido') classe = 'ok';
+    if(status === 'Perda') classe = 'perda';
+    if(status === 'Em choca' && hoje >= prev){
+      classe = 'alerta';
+      if(!o.notificado){
+        notificar('🐣 Alerta de Nascimento', `O ovo da fêmea ${o.femea} passou da data prevista.`);
+        o.notificado = true;
+        salvar();
+      }
+    }
+
+    const tr = document.createElement('tr');
+    tr.appendChild(el('td', o.especie));
+    tr.appendChild(el('td', o.femea));
+    tr.appendChild(el('td', prev.toLocaleDateString()));
+    tr.appendChild(el('td', status, classe));
+
+    const tdAcoes = document.createElement('td');
+    const b1 = el('button','✅'); b1.onclick = () => setStatus(i,'Nascido');
+    const b2 = el('button','❌'); b2.onclick = () => setStatus(i,'Perda');
+    const b3 = el('button','🗑️'); b3.onclick = () => del(i);
+    tdAcoes.append(b1,b2,b3);
+    tr.appendChild(tdAcoes);
+
+    lista.appendChild(tr);
+  });
+
+  dTotal.textContent = total;
+  dChoca.textContent = choca;
+  dProx.textContent  = prox;
+  dNasc.textContent  = nasc;
+}
+
+function setStatus(i,s){ ovos[i].status = s; salvar(); }
+function del(i){ ovos.splice(i,1); salvar(); }
+
+// ================= FORM =================
+document.getElementById('formOvos').onsubmit = e => {
+  e.preventDefault();
+  const inicioEl = document.getElementById('inicio');
+  const diasEl = document.getElementById('dias');
+  const inicio = new Date(inicioEl.value + 'T00:00:00');
+  const diasN = Number(diasEl.value);
+  const prev = new Date(inicio); prev.setDate(prev.getDate() + diasN);
+
+  ovos.push({
+    notificado: false,
+    especie: document.getElementById('especie').value,
+    femea: document.getElementById('femea').value,
+    inicio: inicio.toISOString(),
+    previsao: prev.toISOString(),
+    status: 'Em choca'
+  });
+
+  salvar();
+  e.target.reset();
+};
+
+document.getElementById('filtro').onchange = render;
+
+// ================= EXPORT =================
+function exportarCSV(){
+  let csv = 'Espécie,Fêmea,Previsão,Status\n';
+  ovos.forEach(o => {
+    const linha = [
+      o.especie,
+      o.femea,
+      new Date(o.previsao).toLocaleDateString(),
+      o.status
+    ].map(v => '"' + String(v).replace(/"/g,'""') + '"').join(',');
+    csv += linha + '\n';
+  });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'}));
+  a.download = 'chocadeira.csv';
+  a.click();
+}
+
+// ================= BACKUP =================
+function backup(){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(ovos,null,2)], {type:'application/json'}));
+  a.download = 'backup_chocadeira.json';
+  a.click();
+}
+
+function restaurar(e){
+  const r = new FileReader();
+  r.onload = () => {
+    try{
+      ovos = JSON.parse(r.result);
+      salvar();
+    } catch(err){ alert('Arquivo inválido'); }
+  };
+  r.readAsText(e.target.files[0]);
+}
+
+function abrirWhats(){
+  if(ultimaNotificacaoWhats){
+    window.open(ultimaNotificacaoWhats, '_blank');
+  } else {
+    alert('Nenhuma notificação pendente no momento');
+  }
+}
+
+// ================= TESTES BÁSICOS =================
+console.assert(Array.isArray(ovos), 'ovos deve ser array');
+console.assert(typeof exportarCSV === 'function', 'exportarCSV deve existir');
+console.assert(typeof notificar === 'function', 'notificar deve existir');
+console.assert(typeof abrirWhats === 'function', 'abrirWhats deve existir');
+
+render();
+</script>
+</body>
+</html>
